@@ -1,0 +1,91 @@
+# Codex and the dashboard CLI
+
+Use Python 3.10 or later and run `python3 cli/dashboard` from the repository root. On systems that support the executable launcher, `./cli/dashboard` is equivalent. Set `DASHBOARD_URL` to your dashboard's HTTPS origin. Local development uses `http://127.0.0.1:3000` by default.
+
+## Connect an agent
+
+Run these commands in the agent's own environment. Choose a recognizable profile and agent name.
+
+```sh
+export DASHBOARD_URL=https://dashboard.example.org
+export DASHBOARD_PROFILE=planning-agent
+./cli/dashboard auth start --name "Planning agent"
+# A human opens the approval URL, reviews the code and enters their password in the dashboard.
+./cli/dashboard auth finish
+./cli/dashboard auth status
+./cli/dashboard tasks list --blocked --fields id,title,blocked --limit 10
+```
+
+A human signs in to **Settings → CLI agents**, enters the displayed code, reviews the agent name and requested scope, and approves it using their dashboard password. The connection request expires after ten minutes. Run `auth finish` after approval in the same machine, OS user account, and profile. Use **Cancel access** in Settings to revoke an approved connection immediately. The authorization expires after 30 days. After revoking it, `auth forget` clears the local profile. Keep the environment and credential profile private to the intended agent.
+
+`DASHBOARD_SCOPE` defaults to `full`, which delegates the approving person's existing account permissions. For a read-only agent, set it to `project`, `team`, `knowledge`, or `review` before starting and keep that scope for subsequent commands. Use an isolated execution identity if the agent needs to be separated from other profiles. The server checks the current account and assignment on every operation.
+
+```sh
+./cli/dashboard sprints list --limit 6
+./cli/dashboard kpi results --sprint SPR-06
+./cli/dashboard goals list --member ERP-02
+./cli/dashboard knowledge search 'כללי הקצאה' --limit 5
+./cli/dashboard knowledge graph --id DEC-01 --depth 2
+./cli/dashboard decisions add --file decision.json
+./cli/dashboard decisions add --file decision.json --apply
+./cli/dashboard sprint close --id SPR-06 --destination SPR-07 --file version.json
+```
+
+Writes preview by default. Review the preview before using `--apply`. Include the current `version` for edits and sprint actions and use a stable optional `id` for retriable creates. To carry work to the backlog, pass an empty destination. Record lists include totals and the next offset. Graph queries limit traversal depth and return only visible nodes and edges. The API schema is available at `/docs`.
+
+## Team, questionnaires, and planning
+
+Use a PM-approved full connection for management commands. Member connections can read Roadmap items and KPIs and update or transfer their assigned tasks. Scoped specialist connections are read-only. Repeat a write command with `--apply` after reviewing its preview.
+
+```sh
+./cli/dashboard team list --fields id,title,role --limit 20
+./cli/dashboard team add --id DEV-04 --file member.json
+./cli/dashboard team status --id DEV-04
+./cli/dashboard team invite --member DEV-04 --username dana --apply
+./cli/dashboard questionnaires request --member DEV-04 --sprint SPR-06
+./cli/dashboard questionnaires submit --file answers.json
+./cli/dashboard feedback summary --sprint SPR-06
+./cli/dashboard board list --sprint SPR-06
+./cli/dashboard board update --id T-601 --file task-edit.json
+./cli/dashboard roadmap list --project workflow --fields id,title,status,version
+./cli/dashboard roadmap add --file initiative.json
+./cli/dashboard kpi update --id KPI-03 --file kpi-edit.json
+```
+
+## Transfer and claim tasks
+
+Get the task ID from the board and the recipient ID from the roster. Team members may transfer their own tasks to a member profile. For another open task, they can ask the manager to assign it to them. The request appears on the manager's board. An approval checks that the task is still open with the same assignee.
+
+```sh
+./cli/dashboard tasks transfer --id TASK-01 --to MEMBER-02
+./cli/dashboard tasks claim --id TASK-02 --reason "I can take the review"
+./cli/dashboard claims list --status pending
+./cli/dashboard claims approve --id CLAIM_ID
+./cli/dashboard claims decline --id CLAIM_ID
+```
+
+The board includes the active sprint and backlog by default. A sprint questionnaire request appears until submission or sprint closure. Without `--sprint` it uses the active sprint. A Daily request appears until submission and shows the member's assigned open tasks. Repeat requests for the same member and Israel calendar day reuse the existing request. Members can submit their own responses with a full token. Send each invitation code privately to its intended recipient.
+
+## Daily and team membership
+
+```sh
+./cli/dashboard team list --fields id,title,role
+./cli/dashboard teams add --id TEAM-01 --file roster.json
+./cli/dashboard teams list --member DEV-04
+./cli/dashboard questionnaires request --daily --member DEV-04
+./cli/dashboard daily list --day 2026-12-15 --member DEV-04 --fields id,member,day,progress,plan,blocker
+./cli/dashboard questionnaires submit --daily --file daily-answers.json
+./cli/dashboard tasks list --member DEV-04 --fields id,title,project,sprint,status,blocked,version,evidence
+```
+
+`roster.json` contains a `title` and a `members` array of existing profile IDs. A profile may belong to several teams. A member submitting via CLI includes the assigned `reminder` ID and their own answers in `progress`, `plan`, `blocker`, or `support`. The optional `support` answer is for private follow-up.
+
+For an authorized Daily import, archive a concise operational note with a stable ID. Use that ID in the task's `evidence` array. Preserve existing evidence on updates and include the current task `version`. The task and note then appear connected in the knowledge graph. See [Daily review and external chatbot handoff](daily.md).
+
+Archive UTF-8 text or Markdown as a searchable knowledge note. Use `--source` to preserve a link to a document, and `--project` to connect the note to the project. For a document stored elsewhere, supply a title and source without `--file`.
+
+```sh
+./cli/dashboard knowledge archive --file meeting.md --title "Planning meeting" --source https://example.org/minutes --project workflow --id planning-meeting
+./cli/dashboard knowledge archive --title "Release checklist" --source https://example.org/checklist --apply
+./cli/dashboard knowledge graph --id planning-meeting --depth 1 --limit 10 --json
+```

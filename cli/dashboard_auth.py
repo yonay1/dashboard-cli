@@ -1,0 +1,117 @@
+import json
+import os
+import re
+import time
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.error import HTTPError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def origin():
+    value = os.getenv("DASHBOARD_URL", "http://127.0.0.1:3000").rstrip("/")
+    url = urlsplit(value)
+    if (not url.hostname or url.username is not None or url.path or url.query or url.fragment
+            or (url.scheme != "https" and (url.scheme != "http" or url.hostname not in ("127.0.0.1", "localhost", "::1")))):
+        raise ValueError("DASHBOARD_URL must be an HTTPS origin (HTTP is supported on loopback only)")
+    return value
+
+
+def request_json(url, path, *, method="GET", payload=None, token=None, filters=None):
+    target = url + "/api/v1/" + path
+    if filters:
+        target += "?" + urlencode(filters)
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data = json.dumps(payload).encode() if payload is not None else None
+    request = Request(target, data=data, method=method, headers=headers)
+    with build_opener(NoRedirect()).open(request, timeout=20) as response:
+        return json.load(response)
+
+
+def state_file(scope):
+    profile = os.getenv("DASHBOARD_PROFILE", scope)
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", profile):
+        raise ValueError("DASHBOARD_PROFILE must use letters, digits, underscores or hyphens")
+    if os.name == "nt":
+        base = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    else:
+        base = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "yonay-dashboard" / (profile + ".json")
+
+
+def read_state(path, url):
+    if path.exists():
+        if os.name != "nt" and (path.stat().st_mode & 0o077 or path.parent.stat().st_mode & 0o077):
+            raise ValueError("Protect the CLI credential with file mode 0600 and directory mode 0700")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("origin") != url:
+            raise ValueError("This profile belongs to another dashboard. Select another DASHBOARD_PROFILE")
+        return data
+    return {"origin": url}
+
+
+def save_state(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name != "nt" and path.parent.stat().st_mode & 0o077:
+        raise ValueError("The CLI credential directory must have mode 0700")
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
+        pending = Path(output.name)
+        try:
+            json.dump(data, output)
+            output.close()
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
+
+
+def credential(state, scope):
+    grant = state.get("grant", {})
+    if not grant.get("token") or grant["expires"] <= time.time():
+        raise ValueError("Run auth start, approve the code in Dashboard Settings, then run auth finish")
+    if grant["scope"] != scope:
+        raise ValueError("Set DASHBOARD_SCOPE to the scope approved for this profile")
+    return grant["token"]
+
+
+def auth_command(action, url, path, scope, name):
+    state = read_state(path, url)
+    if action == "start":
+        if not name:
+            raise ValueError("Provide a recognizable agent name with --name")
+        result = request_json(url, "cli/pair/start", method="POST", payload={"name": name, "scope": scope})
+        state["pending"] = {"device_code": result["device_code"], "expires": time.time() + result["expires_in"],
+                            "interval": result["interval"], "scope": scope}
+        save_state(path, state)
+        return {"code": result["code"], "approve_at": url + "/?connect-cli=1", "expires_in": result["expires_in"],
+                "scope": scope, "next": "After browser approval, run auth finish in this same CLI profile."}
+    if action == "finish":
+        connection = state.get("pending", {})
+        if connection.get("expires", 0) <= time.time() or connection.get("scope") != scope:
+            raise ValueError("No pending connection for this profile and scope. Run auth start")
+        try:
+            result = request_json(url, "cli/pair/exchange", method="POST", payload={"device_code": connection["device_code"]})
+        except HTTPError as error:
+            if error.code != 429:
+                raise
+            delay = error.headers.get("Retry-After", str(connection["interval"]))
+            raise ValueError(f"Wait {delay} seconds and run auth finish again") from None
+        if result["status"] == "pending":
+            return {"status": "pending", "next": "Approve the code in the browser, then run auth finish again."}
+        state.pop("pending")
+        state["grant"] = {key: result[key] for key in ("token", "scope", "expires")}
+        save_state(path, state)
+        return {"status": "connected", "scope": result["scope"], "expires": result["expires"]}
+    if action == "status":
+        return request_json(url, "session", token=credential(state, scope))
+    if action == "forget":
+        path.unlink(missing_ok=True)
+        return {"status": "forgotten", "next": "Use Dashboard Settings to revoke server access."}
+    raise ValueError("Use auth start, finish, status or forget")
