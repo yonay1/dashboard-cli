@@ -66,6 +66,27 @@ Get the task ID from the board and the recipient ID from the roster. Team member
 
 The board includes the active sprint and backlog by default. A sprint questionnaire request appears until submission or sprint closure. Without `--sprint` it uses the active sprint. A Daily request appears until submission and shows the member's assigned open tasks. Repeat requests for the same member and Israel calendar day reuse the existing request. Members can submit their own responses with a full token. Send each invitation code privately to its intended recipient.
 
+## Comments and routing tickets
+
+Read all comments for a project, or the discussion on a single ticket. Project results include the task ID, current version, verified member ID when available, and whether the comment has already been used for a transfer. Pass the returned `next` value as `--before` to read older comments. A PM or member with a full CLI connection can read and post comments. Use a PM-approved full connection to route tickets.
+
+```sh
+./cli/dashboard tasks comments --project PROJECT --limit 20 --json
+./cli/dashboard tasks comments --id TASK-01 --before COMMENT_ID --json
+./cli/dashboard tasks comment --id TASK-01 --file comment.txt
+./cli/dashboard tasks route --id TASK-01 --stage development --to DEVELOPER --comment-id COMMENT_ID --author AUTHOR --version 3
+./cli/dashboard tasks route --id TASK-01 --stage testing --to TESTER --reviewer SUPERVISOR --comment-id COMMENT_ID --author AUTHOR --version 4
+```
+
+For writes, repeat the previewed command with `--apply`. For repeatable comment posting, pass the same UUID as `--request-id` on retries. Before routing, read the team's current instructions in the knowledge graph and check the comment against the ticket. Ask the manager if the intended developer is unclear. A tested ticket can have an assignee and a separate reviewer. Both can find it with `tasks list --member MEMBER_ID`.
+
+Look up an environment by its exact name or alias with `knowledge term`. For example, `knowledge term Dev` looks up the glossary note for Dev, and `knowledge term שילובים` resolves the Prepared alias when it is recorded. Glossary notes use stable IDs containing `-term-`. Put alternate names in the title separated by a slash.
+
+```sh
+./cli/dashboard knowledge term Dev --project PROJECT --json
+./cli/dashboard knowledge term שילובים --json
+```
+
 ## Daily and team membership
 
 ```sh

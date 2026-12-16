@@ -2,12 +2,35 @@
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
+from uuid import uuid4
 
 from dashboard_auth import auth_command, credential, origin, read_state, request_json, state_file
+
+
+def lookup_term(url, token, query, project):
+    def normalize(value):
+        return re.sub(r"\s*/\s*", "/", " ".join(value.casefold().split()))
+
+    alias = normalize(query)
+    filters = {"q": re.split(r"[/·]", query, maxsplit=1)[0].strip(), "limit": 100,
+               "fields": "title,description,project,source"}
+    if project:
+        filters["project"] = project
+    matches = []
+    while True:
+        page = request_json(url, "records/notes", token=token, filters=filters)
+        for row in page["items"]:
+            if "-term-" in row["id"] and alias in {normalize(title) for title in
+                                                   [row["title"], *re.split(r"[/·]", row["title"])]}:
+                matches.append(row)
+        if page["next"] is None:
+            return {"items": matches, "total": len(matches)}
+        filters["offset"] = page["next"]
 
 
 def main():
@@ -16,8 +39,10 @@ def main():
     parser.add_argument("action", nargs="?", default="list")
     parser.add_argument("query", nargs="?")
     for flag in ("id", "sprint", "project", "member", "day", "fields", "file", "destination", "username", "title",
-                 "source", "name", "to", "reason", "status"):
+                 "source", "name", "to", "reason", "status", "before", "reviewer", "comment-id", "author", "request-id"):
         parser.add_argument("--" + flag)
+    parser.add_argument("--stage", choices=("development", "testing"))
+    parser.add_argument("--version", type=int)
     for flag, default in (("limit", 30), ("offset", 0), ("depth", 2), ("last-sprints", 3)):
         parser.add_argument("--" + flag, type=int, default=default)
     for flag in ("current", "blocked", "daily", "preview", "apply", "json"):
@@ -33,6 +58,12 @@ def main():
         print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
         return
     token = credential(read_state(profile, url), scope)
+    if (args.resource, args.action) == ("knowledge", "term"):
+        if not args.query:
+            parser.error("Provide a term or an alias")
+        result = lookup_term(url, token, args.query, args.project)
+        print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
+        return
     filters = {k: getattr(args, k) for k in ("sprint", "project", "member", "day", "fields", "limit", "offset", "blocked")
                if getattr(args, k)}
     if args.query:
@@ -41,10 +72,13 @@ def main():
     reminder = (args.resource, args.action) in (("team", "remind"), ("questionnaires", "request"))
     archive = (args.resource, args.action) == ("knowledge", "archive")
     submit = (args.resource, args.action) == ("questionnaires", "submit")
-    task_action = args.action if args.resource in {"tasks", "board"} and args.action in {"claim", "transfer"} else ""
+    task_action = (
+        args.action if args.resource in {"tasks", "board"}
+        and args.action in {"claim", "transfer", "comments", "comment", "route"} else ""
+    )
     decision = args.action if args.resource == "claims" and args.action in {"approve", "decline"} else ""
     identifier = quote(args.id or "", safe="")
-    if (task_action or decision) and not args.id:
+    if (task_action not in ("", "comments") or decision) and not args.id:
         parser.error("--id is required")
     if args.daily and (not (reminder or submit) or args.sprint):
         parser.error("--daily is for requesting or submitting a Daily without --sprint")
@@ -75,6 +109,17 @@ def main():
         endpoint_path = f"members/{quote(args.member, safe='')}/{action_path}"
     elif archive:
         endpoint_path = "records/notes"
+    elif task_action == "comments":
+        endpoint_path = f"tasks/{identifier}/comments" if identifier else "task-comments"
+        filters = {"limit": args.limit}
+        if args.before:
+            filters["before"] = args.before
+        if not identifier:
+            filters.update({key: getattr(args, key) for key in ("project", "member") if getattr(args, key)})
+    elif task_action == "comment":
+        endpoint_path = f"tasks/{identifier}/comments"
+    elif task_action == "route":
+        endpoint_path = f"tasks/{identifier}/route"
     elif task_action:
         endpoint_path = f"tasks/{identifier}/claim" if task_action == "claim" else f"records/tasks/{identifier}"
     elif args.resource == "claims":
@@ -101,7 +146,8 @@ def main():
                 endpoint_path += "/history"
     body = None
     method = "GET"
-    if invite or reminder or archive or submit or task_action or decision or args.action in ("add", "update", "link", "close", "commit"):
+    if (invite or reminder or archive or submit or task_action not in ("", "comments")
+            or decision or args.action in ("add", "update", "link", "close", "commit")):
         if args.apply and args.preview:
             parser.error("Choose --preview or --apply")
         if scope != "full":
@@ -124,6 +170,15 @@ def main():
                 parser.error("--to must be a team member ID")
             task = request_json(url, endpoint_path, token=token)
             payload = {"member": args.to, "version": task["version"]}
+        elif task_action == "comment":
+            if not args.file:
+                parser.error("Provide the comment as a UTF-8 text --file")
+            payload = {"text": Path(args.file).read_text(encoding="utf-8-sig"), "request_id": args.request_id or str(uuid4())}
+        elif task_action == "route":
+            if not all((args.to, args.stage, args.comment_id, args.author, args.version)):
+                parser.error("Routing requires --to, --stage, --comment-id, --author and the current --version")
+            payload = {"stage": args.stage, "member": args.to, "reviewer": args.reviewer,
+                       "comment": args.comment_id, "author": args.author, "version": args.version}
         elif decision:
             claim = request_json(url, f"task-claims/{identifier}", token=token)
             payload = {"decision": decision, "version": claim["version"]}
