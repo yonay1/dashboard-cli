@@ -43,6 +43,8 @@ Use an admin-approved full connection for management commands. Member connection
 ./cli/dashboard team status --id DEV-04
 ./cli/dashboard team invite --member DEV-04 --username dana --apply
 ./cli/dashboard admins invite --username admin-user --nickname "שם להצגה"
+./cli/dashboard admins list
+./cli/dashboard admins update --id user:admin-user --file admin-profile.json
 ./cli/dashboard questionnaires request --member DEV-04 --sprint SPR-06
 ./cli/dashboard questionnaires request --member DEV-04 --file questionnaire.json --request-id check-in-dev04
 ./cli/dashboard questionnaires inbox --member-type "פיתוח"
@@ -66,6 +68,10 @@ Get the task ID from the board and the recipient ID from the roster. Team member
 ./cli/dashboard claims approve --id CLAIM_ID
 ./cli/dashboard claims decline --id CLAIM_ID
 ```
+
+Use `admins list` to see administrator accounts and pending invitations. To edit a profile, put its current `version` and the changed `username` or `nickname` in the update file. To replace an unredeemed administrator invitation, repeat `admins invite` for that username with `--replace`. Applying it makes the previous code unusable.
+
+To give someone access to an existing administrator account, use **My team → Administrators → Access invitation** in the dashboard and confirm with your password. Redeeming the code sets the password for that account and ends its existing sessions and CLI connections.
 
 The board includes the active sprint and backlog by default. A sprint questionnaire request appears until submission or sprint closure. Without `--sprint` it uses the active sprint. A Daily request appears until submission and shows the member's assigned open tasks. Repeat requests for the same member and Israel calendar day reuse the existing request. Members can submit their own responses with a full token. Send each invitation code privately to its intended recipient.
 

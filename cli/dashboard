@@ -45,7 +45,7 @@ def main():
     parser.add_argument("--version", type=int)
     for flag, default in (("limit", 30), ("offset", 0), ("depth", 2), ("last-sprints", 3)):
         parser.add_argument("--" + flag, type=int, default=default)
-    for flag in ("current", "blocked", "daily", "preview", "apply", "json"):
+    for flag in ("current", "blocked", "daily", "preview", "apply", "replace", "json"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
     url = origin()
@@ -70,6 +70,8 @@ def main():
         filters["q"] = args.query
     invite = (args.resource, args.action) == ("team", "invite")
     admin_invite = (args.resource, args.action) == ("admins", "invite")
+    if args.replace and not admin_invite:
+        parser.error("--replace is for administrator invitations")
     reminder = (args.resource, args.action) in (("team", "remind"), ("questionnaires", "request"))
     archive = (args.resource, args.action) == ("knowledge", "archive")
     submit = (args.resource, args.action) == ("questionnaires", "submit")
@@ -110,6 +112,13 @@ def main():
             filters["member_type"] = args.member_type
     elif admin_invite:
         endpoint_path = "admins/invitation"
+    elif args.resource == "admins":
+        if args.action == "list":
+            endpoint_path = "admins"
+        elif args.action == "update" and identifier:
+            endpoint_path = f"admins/{identifier}"
+        else:
+            parser.error("Use admins list, admins invite, or admins update --id ID")
     elif invite or reminder:
         if not args.member:
             parser.error("--member is required")
@@ -170,6 +179,8 @@ def main():
             if not args.username or not args.nickname:
                 parser.error("Provide --username and --nickname for the administrator invitation")
             payload = {"username": args.username, "nickname": args.nickname}
+            if args.replace:
+                payload["replace"] = True
         elif reminder:
             if args.file:
                 if args.daily or args.sprint:
