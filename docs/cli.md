@@ -35,14 +35,17 @@ Writes preview by default. Review the preview before using `--apply`. Include th
 
 ## Team, questionnaires, and planning
 
-Use a PM-approved full connection for management commands. Member connections can read Roadmap items and KPIs and update or transfer their assigned tasks. Scoped specialist connections are read-only. Repeat a write command with `--apply` after reviewing its preview.
+Use an admin-approved full connection for management commands. Member connections can read Roadmap items and KPIs and update or transfer their assigned tasks. Scoped specialist connections are read-only. Repeat a write command with `--apply` after reviewing its preview.
 
 ```sh
 ./cli/dashboard team list --fields id,title,role --limit 20
 ./cli/dashboard team add --id DEV-04 --file member.json
 ./cli/dashboard team status --id DEV-04
 ./cli/dashboard team invite --member DEV-04 --username dana --apply
+./cli/dashboard admins invite --username admin-user --nickname "שם להצגה"
 ./cli/dashboard questionnaires request --member DEV-04 --sprint SPR-06
+./cli/dashboard questionnaires request --member DEV-04 --file questionnaire.json --request-id check-in-dev04
+./cli/dashboard questionnaires inbox --member-type "פיתוח"
 ./cli/dashboard questionnaires submit --file answers.json
 ./cli/dashboard feedback summary --sprint SPR-06
 ./cli/dashboard board list --sprint SPR-06
@@ -66,9 +69,11 @@ Get the task ID from the board and the recipient ID from the roster. Team member
 
 The board includes the active sprint and backlog by default. A sprint questionnaire request appears until submission or sprint closure. Without `--sprint` it uses the active sprint. A Daily request appears until submission and shows the member's assigned open tasks. Repeat requests for the same member and Israel calendar day reuse the existing request. Members can submit their own responses with a full token. Send each invitation code privately to its intended recipient.
 
+A custom questionnaire file contains `title` and a `questions` array of up to 12 strings. Use the same `--request-id` for retries. The recipient sees it in **שאלונים**. To answer through the CLI, use `questionnaires submit --daily --file answers.json --apply` with `reminder` and an ordered `answers` array. Leave an empty string for each skipped question and provide at least one answer.
+
 ## Comments and routing tickets
 
-Read all comments for a project, or the discussion on a single ticket. Project results include the task ID, current version, verified member ID when available, and whether the comment has already been used for a transfer. Pass the returned `next` value as `--before` to read older comments. A PM or member with a full CLI connection can read and post comments. Use a PM-approved full connection to route tickets.
+Read all comments for a project, or the discussion on a single ticket. Project results include the task ID, current version, verified member ID when available, and whether the comment has already been used for a transfer. Pass the returned `next` value as `--before` to read older comments. An admin or member with a full CLI connection can read and post comments. Use an admin-approved full connection to route tickets.
 
 ```sh
 ./cli/dashboard tasks comments --project PROJECT --limit 20 --json

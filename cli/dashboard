@@ -39,7 +39,7 @@ def main():
     parser.add_argument("action", nargs="?", default="list")
     parser.add_argument("query", nargs="?")
     for flag in ("id", "sprint", "project", "member", "day", "fields", "file", "destination", "username", "title",
-                 "source", "name", "to", "reason", "status", "before", "reviewer", "comment-id", "author", "request-id"):
+                 "source", "name", "to", "reason", "status", "before", "reviewer", "comment-id", "author", "request-id", "nickname", "member-type"):
         parser.add_argument("--" + flag)
     parser.add_argument("--stage", choices=("development", "testing"))
     parser.add_argument("--version", type=int)
@@ -69,6 +69,7 @@ def main():
     if args.query:
         filters["q"] = args.query
     invite = (args.resource, args.action) == ("team", "invite")
+    admin_invite = (args.resource, args.action) == ("admins", "invite")
     reminder = (args.resource, args.action) in (("team", "remind"), ("questionnaires", "request"))
     archive = (args.resource, args.action) == ("knowledge", "archive")
     submit = (args.resource, args.action) == ("questionnaires", "submit")
@@ -102,6 +103,13 @@ def main():
     elif args.resource == "board" and args.action == "list" and not args.id:
         endpoint_path = "board"
         filters["current"] = "true"
+    elif (args.resource, args.action) == ("questionnaires", "inbox"):
+        endpoint_path = "feedback/questionnaires"
+        filters = {"offset": args.offset, "limit": args.limit}
+        if args.member_type:
+            filters["member_type"] = args.member_type
+    elif admin_invite:
+        endpoint_path = "admins/invitation"
     elif invite or reminder:
         if not args.member:
             parser.error("--member is required")
@@ -146,7 +154,7 @@ def main():
                 endpoint_path += "/history"
     body = None
     method = "GET"
-    if (invite or reminder or archive or submit or task_action not in ("", "comments")
+    if (invite or admin_invite or reminder or archive or submit or task_action not in ("", "comments")
             or decision or args.action in ("add", "update", "link", "close", "commit")):
         if args.apply and args.preview:
             parser.error("Choose --preview or --apply")
@@ -158,8 +166,20 @@ def main():
             if not args.username:
                 parser.error("--username is required")
             payload = {"username": args.username}
+        elif admin_invite:
+            if not args.username or not args.nickname:
+                parser.error("Provide --username and --nickname for the administrator invitation")
+            payload = {"username": args.username, "nickname": args.nickname}
         elif reminder:
-            if args.daily:
+            if args.file:
+                if args.daily or args.sprint:
+                    parser.error("Use a questionnaire file or choose --daily or --sprint")
+                definition = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
+                if not isinstance(definition, dict):
+                    parser.error("The questionnaire file must contain an object")
+                payload = {**definition, "questionnaire": "custom"}
+                payload.setdefault("request_id", args.request_id or str(uuid4()))
+            elif args.daily:
                 payload = {"questionnaire": "daily"}
             else:
                 payload = {"sprint": args.sprint} if args.sprint else {}
