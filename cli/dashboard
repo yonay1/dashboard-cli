@@ -33,21 +33,34 @@ def lookup_term(url, token, query, project):
         filters["offset"] = page["next"]
 
 
+def read_input(filename):
+    if filename == "-":
+        return sys.stdin.buffer.read().decode("utf-8-sig")
+    return Path(filename).read_text(encoding="utf-8-sig")
+
+
 def main():
-    parser = argparse.ArgumentParser(prog="dashboard")
+    parser = argparse.ArgumentParser(prog="dashboard", allow_abbrev=False)
     parser.add_argument("resource")
     parser.add_argument("action", nargs="?", default="list")
     parser.add_argument("query", nargs="?")
-    for flag in ("id", "sprint", "project", "member", "day", "fields", "file", "destination", "username", "title",
-                 "source", "name", "to", "reason", "status", "before", "reviewer", "comment-id", "author", "request-id", "nickname", "member-type"):
+    for flag in ("id", "sprint", "project", "member", "day", "fields", "file", "destination", "members", "title",
+                 "source", "name", "to", "reason", "status", "before", "reviewer", "comment-id", "author", "request-id", "member-type"):
         parser.add_argument("--" + flag)
     parser.add_argument("--stage", choices=("development", "testing"))
     parser.add_argument("--version", type=int)
     for flag, default in (("limit", 30), ("offset", 0), ("depth", 2), ("last-sprints", 3)):
         parser.add_argument("--" + flag, type=int, default=default)
-    for flag in ("current", "blocked", "daily", "preview", "apply", "replace", "json"):
+    for flag in ("current", "blocked", "daily", "preview", "apply", "json"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
+    if args.action in ("invite", "submit") or (
+        args.resource in ("questionnaires", "feedback", "daily", "daily_feedback")
+        and args.action in ("add", "update", "link")
+    ):
+        parser.error("Use the dashboard for invitations and human questionnaire answers")
+    if args.members and (args.resource, args.action) != ("daily", "summary"):
+        parser.error("--members is for daily summary only")
     url = origin()
     scope = os.getenv("DASHBOARD_SCOPE", "full")
     if scope not in ("full", "project", "team", "knowledge", "review"):
@@ -68,13 +81,9 @@ def main():
                if getattr(args, k)}
     if args.query:
         filters["q"] = args.query
-    invite = (args.resource, args.action) == ("team", "invite")
-    admin_invite = (args.resource, args.action) == ("admins", "invite")
-    if args.replace and not admin_invite:
-        parser.error("--replace is for administrator invitations")
+    summary = (args.resource, args.action) == ("daily", "summary")
     reminder = (args.resource, args.action) in (("team", "remind"), ("questionnaires", "request"))
     archive = (args.resource, args.action) == ("knowledge", "archive")
-    submit = (args.resource, args.action) == ("questionnaires", "submit")
     task_action = (
         args.action if args.resource in {"tasks", "board"}
         and args.action in {"claim", "transfer", "comments", "comment", "route"} else ""
@@ -83,8 +92,8 @@ def main():
     identifier = quote(args.id or "", safe="")
     if (task_action not in ("", "comments") or decision) and not args.id:
         parser.error("--id is required")
-    if args.daily and (not (reminder or submit) or args.sprint):
-        parser.error("--daily is for requesting or submitting a Daily without --sprint")
+    if args.daily and (not reminder or args.sprint):
+        parser.error("--daily is for requesting a Daily without --sprint")
     if args.resource == "sprint" and args.action in ("summary", "current"):
         endpoint_path = "summary"
     elif args.resource == "reports" and args.action == "weekly":
@@ -110,20 +119,19 @@ def main():
         filters = {"offset": args.offset, "limit": args.limit}
         if args.member_type:
             filters["member_type"] = args.member_type
-    elif admin_invite:
-        endpoint_path = "admins/invitation"
+    elif summary:
+        endpoint_path = "daily/summary"
     elif args.resource == "admins":
         if args.action == "list":
             endpoint_path = "admins"
         elif args.action == "update" and identifier:
             endpoint_path = f"admins/{identifier}"
         else:
-            parser.error("Use admins list, admins invite, or admins update --id ID")
-    elif invite or reminder:
+            parser.error("Use admins list or admins update --id ID")
+    elif reminder:
         if not args.member:
             parser.error("--member is required")
-        action_path = "invitation" if invite else "questionnaire-reminder"
-        endpoint_path = f"members/{quote(args.member, safe='')}/{action_path}"
+        endpoint_path = f"members/{quote(args.member, safe='')}/questionnaire-reminder"
     elif archive:
         endpoint_path = "records/notes"
     elif task_action == "comments":
@@ -152,18 +160,16 @@ def main():
         kind = {"sprint": "sprints", "team": "members", "kpi": "kpis", "roadmap": "initiatives",
                 "board": "tasks", "questionnaires": "feedback", "daily": "daily_feedback",
                 "knowledge": "links"}.get(args.resource, args.resource)
-        if submit and args.daily:
-            kind = "daily_feedback"
         endpoint_path = "records/" + quote(kind, safe="")
         if (args.resource, args.action) == ("team", "status"):
             filters["include_access"] = "true"
-        if args.id and args.action not in ("add", "commit", "close", "link", "submit"):
+        if args.id and args.action not in ("add", "commit", "close", "link"):
             endpoint_path += "/" + quote(args.id, safe="")
             if args.action == "history":
                 endpoint_path += "/history"
     body = None
     method = "GET"
-    if (invite or admin_invite or reminder or archive or submit or task_action not in ("", "comments")
+    if (summary or reminder or archive or task_action not in ("", "comments")
             or decision or args.action in ("add", "update", "link", "close", "commit")):
         if args.apply and args.preview:
             parser.error("Choose --preview or --apply")
@@ -171,21 +177,18 @@ def main():
             parser.error("Specialist credentials are read-only")
         if args.action in ("update", "close", "commit") and not args.id:
             parser.error("--id is required")
-        if invite:
-            if not args.username:
-                parser.error("--username is required")
-            payload = {"username": args.username}
-        elif admin_invite:
-            if not args.username or not args.nickname:
-                parser.error("Provide --username and --nickname for the administrator invitation")
-            payload = {"username": args.username, "nickname": args.nickname}
-            if args.replace:
-                payload["replace"] = True
+        if summary:
+            if not all((args.id, args.day, args.members, args.file)):
+                parser.error("Provide --id, --day, --members (comma-separated IDs) and --file")
+            payload = {"id": args.id, "day": args.day, "members": [m.strip() for m in args.members.split(",")],
+                       "description": read_input(args.file)}
+            if args.project:
+                payload["project"] = args.project
         elif reminder:
             if args.file:
                 if args.daily or args.sprint:
                     parser.error("Use a questionnaire file or choose --daily or --sprint")
-                definition = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
+                definition = json.loads(read_input(args.file))
                 if not isinstance(definition, dict):
                     parser.error("The questionnaire file must contain an object")
                 payload = {**definition, "questionnaire": "custom"}
@@ -204,7 +207,7 @@ def main():
         elif task_action == "comment":
             if not args.file:
                 parser.error("Provide the comment as a UTF-8 text --file")
-            payload = {"text": Path(args.file).read_text(encoding="utf-8-sig"), "request_id": args.request_id or str(uuid4())}
+            payload = {"text": read_input(args.file), "request_id": args.request_id or str(uuid4())}
         elif task_action == "route":
             if not all((args.to, args.stage, args.comment_id, args.author, args.version)):
                 parser.error("Routing requires --to, --stage, --comment-id, --author and the current --version")
@@ -214,10 +217,10 @@ def main():
             claim = request_json(url, f"task-claims/{identifier}", token=token)
             payload = {"decision": decision, "version": claim["version"]}
         elif archive:
-            if not args.file and not args.source:
+            if (not args.file or args.file == "-") and not args.source:
                 parser.error("Provide a UTF-8 text file with --file or a document reference with --source")
-            source = Path(args.file) if args.file else None
-            description = source.read_text(encoding="utf-8-sig") if source else ""
+            source = Path(args.file) if args.file and args.file != "-" else None
+            description = read_input(args.file) if args.file else ""
             if "\x00" in description:
                 parser.error("Use a text file or provide a document reference with --source")
             payload = {"title": args.title or (source.stem if source else args.source),
@@ -225,9 +228,9 @@ def main():
             if args.project:
                 payload["project"] = args.project
         else:
-            if (submit or args.action in ("add", "update", "link")) and not args.file:
+            if args.action in ("add", "update", "link") and not args.file:
                 parser.error("--file is required")
-            payload = json.loads(Path(args.file).read_text(encoding="utf-8-sig")) if args.file else {}
+            payload = json.loads(read_input(args.file)) if args.file else {}
             if not isinstance(payload, dict):
                 parser.error("The JSON file must contain an object")
         if args.id and (archive or args.action in ("add", "link")):
