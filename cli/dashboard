@@ -51,7 +51,7 @@ def main():
     parser.add_argument("--version", type=int)
     for flag, default in (("limit", 30), ("offset", 0), ("depth", 2), ("last-sprints", 3)):
         parser.add_argument("--" + flag, type=int, default=default)
-    for flag in ("current", "blocked", "daily", "preview", "apply", "json"):
+    for flag in ("current", "blocked", "daily", "preview", "apply", "include-private", "json"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
     if args.action in ("invite", "submit") or (
@@ -102,7 +102,12 @@ def main():
         if not args.id:
             parser.error("--id is required")
         endpoint_path = "sprints/" + quote(args.id, safe="") + "/trend"
+    elif (args.resource, args.action) == ("knowledge", "quality"):
+        endpoint_path = "knowledge/quality"
+        filters = {"project": args.project} if args.project else {}
     elif args.resource == "knowledge" and args.action in ("graph", "search"):
+        if args.include_private:
+            filters["include_private"] = "true"
         endpoint_path = "graph"
         filters.update({"depth": args.depth, "root": args.id or ""})
     elif args.resource == "kpi" and args.action == "results":

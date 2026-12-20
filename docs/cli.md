@@ -130,3 +130,17 @@ Archive UTF-8 text or Markdown as a searchable knowledge note. Use `--source` to
 ./cli/dashboard knowledge archive --title "Release checklist" --source https://example.org/checklist --apply
 ./cli/dashboard knowledge graph --id planning-meeting --depth 1 --limit 10 --json
 ```
+
+## Graph checks and links
+
+Run `./cli/dashboard knowledge graph --id TASK --depth 1 --limit 100 --json` to inspect nearby nodes and directed edges. Use `relation_id` for comparisons. Legacy custom labels remain readable with a null ID. General graph queries omit coaching and personal goals. Only use `--include-private` on graph or search for an explicitly requested private review within the approved scope.
+
+Full admins receive automatic checks on a task graph and can run `./cli/dashboard knowledge quality --project PROJECT --json` (omit the project for all projects). Checks cover unarchived tasks, including completed work. They report missing project, Epic or evidence, multiple Epics, isolated tasks and duplicate, unknown or inconsistent relationships. A gap is a review signal, never permission to invent a link.
+
+Preview a task-to-Epic link with verified IDs and a stable link ID.
+
+```sh
+printf '%s\n' '{"from_id":"T1","to_id":"E1","relationship":"epic"}' | ./cli/dashboard knowledge link --id LINK-T1-E1 --file -
+```
+
+Apply only an authorized preview with the same input and `--apply`. An Epic must be a same-project initiative. Use `milestone` for a milestone and `blocks` from blocker to blocked task. Prefer task fields for project, sprint, assignee, reviewer, dependencies and evidence. For `tasks update` include the current version and the complete evidence list of verified note or decision IDs. Recheck the task graph after saving.

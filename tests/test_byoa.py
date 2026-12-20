@@ -33,6 +33,15 @@ class AgentPolicy(unittest.TestCase):
         self.calls.append((path, kwargs))
         return {"id": "D1"}
 
+    def test_graph_privacy_and_quality(self):
+        self.invoke("knowledge graph --id T1 --json")
+        self.assertNotIn("include_private", self.calls[-1][1]["filters"])
+        self.invoke("knowledge search example --include-private --json")
+        self.assertEqual(self.calls[-1][1]["filters"]["include_private"], "true")
+        self.invoke("knowledge quality --project P1 --json")
+        self.assertEqual(self.calls[-1][0], "knowledge/quality")
+        self.assertEqual(self.calls[-1][1]["filters"], {"project": "P1"})
+
     def test_human_only_commands(self):
         for command in ("admins invite", "team invite", "questionnaires submit --daily",
                         "daily add", "daily_feedback update --id D1", "feedback add", "questionnaires add"):
