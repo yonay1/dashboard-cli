@@ -119,6 +119,9 @@ def main():
     elif args.resource == "board" and args.action == "list" and not args.id:
         endpoint_path = "board"
         filters["current"] = "true"
+    elif (args.resource, args.action) == ("activity", "list"):
+        endpoint_path = "activity"
+        filters = {"limit": args.limit, "before": args.before or "", "source": args.source or ""}
     elif (args.resource, args.action) == ("questionnaires", "inbox"):
         endpoint_path = "feedback/questionnaires"
         filters = {"offset": args.offset, "limit": args.limit}

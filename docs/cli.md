@@ -48,6 +48,8 @@ Use an admin-approved full connection for management commands. Member connection
 ./cli/dashboard team add --id DEV-04 --file member.json
 ./cli/dashboard team status --id DEV-04
 ./cli/dashboard admins list
+./cli/dashboard activity list --limit 20
+./cli/dashboard activity list --source cli --limit 20
 ./cli/dashboard admins update --id user:admin-user --file admin-profile.json
 ./cli/dashboard questionnaires request --member DEV-04 --sprint SPR-06
 ./cli/dashboard questionnaires request --member DEV-04 --file questionnaire.json --request-id check-in-dev04
