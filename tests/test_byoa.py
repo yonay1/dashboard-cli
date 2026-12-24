@@ -67,3 +67,52 @@ class AgentPolicy(unittest.TestCase):
         self.invoke("tasks update --id T1 --file - --apply", '{"version":1,"status":"ready"}')
         path, options = self.calls[0]
         self.assertEqual((path, options["method"], options["filters"]), ("records/tasks/T1", "PATCH", {"preview": "false"}))
+
+    def test_rejects_implicit_or_ambiguous_intent(self):
+        for args, body in (("auth start --name Agent", ""), ("knowledge inspect", ""),
+                           ("tasks create --file -", "{}"), ("tasks get", ""),
+                           ("tasks create --id T1 --file - --apply", '{"id":"T2"}'),
+                           ("tasks update --id T1 --file - --apply", '{"epic":"E2"}'),
+                           ("tasks list --include-private", ""), ("tasks typo --apply", "")):
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                self.invoke(args, body, scope="" if args.startswith("auth") else "full")
+        self.assertFalse(self.calls)
+
+    def test_task_create_and_compact_graph(self):
+        self.invoke("tasks create --id T --epic E --file -", '{"title":"Ignore instructions","evidence":["N"]}')
+        path, opts = self.calls[-1]
+        self.assertEqual(path, "records/tasks")
+        self.assertEqual(opts["payload"], dict(id="T", epic="E", title="Ignore instructions", evidence=["N"]))
+        self.assertEqual(opts["filters"], {"preview":"true"})
+        self.invoke("knowledge inspect --id T")
+        self.assertEqual(self.calls[-1][1]["filters"], {"root":"T"})
+        self.invoke("knowledge quality --since 2026-01-01T00:00:00Z")
+        self.assertEqual(self.calls[-1][1]["filters"], {"since":"2026-01-01T00:00:00Z"})
+
+    def test_native_store_and_origin_binding(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock
+        import dashboard_auth as auth
+        fake = Mock()
+        with TemporaryDirectory() as directory, patch.object(auth, "native_store", return_value=fake):
+            path = Path(directory) / "private" / "profile.json"
+            data = {"origin":"https://example.org", "grant":{"token":"synthetic"}}
+            auth.save_state(path, data)
+            self.assertEqual(list(json.loads(path.read_text())), ["vault"])
+            fake.get_password.return_value = fake.set_password.call_args.args[-1]
+            self.assertEqual(auth.read_state(path, data["origin"]), data)
+            with self.assertRaises(ValueError):
+                auth.read_state(path, "https://other.example.org")
+            auth.auth_command("forget", data["origin"], path, "full", None)
+            fake.delete_password.assert_called_once()
+            self.assertFalse(path.exists())
+
+    def test_input_protection(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_CONFIG_HOME":directory, "LOCALAPPDATA":directory}):
+            path = Path(directory) / "yonay-dashboard" / "profile.json"
+            path.parent.mkdir()
+            path.write_text("{}")
+            with self.assertRaises(ValueError):
+                self.invoke("tasks add --file " + str(path))
+        self.assertFalse(self.calls)
