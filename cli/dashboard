@@ -85,6 +85,10 @@ def main():
         if not args.id:
             parser.error("tasks create requires a stable --id")
         args.action = "add"
+    if args.action in ("close", "commit") and args.resource not in {"sprint", "sprints"}:
+        parser.error("Only sprints support close and commit")
+    if args.action == "link" and args.resource not in {"links", "knowledge"}:
+        parser.error("Use knowledge link")
     if args.action in ("invite", "submit") or (
         args.resource in ("questionnaires", "feedback", "daily", "daily_feedback")
         and args.action in ("add", "update", "link")
@@ -98,6 +102,8 @@ def main():
         parser.error("Unknown CLI credential scope")
     profile = state_file(scope)
     if args.resource == "auth":
+        if args.apply or args.file or args.query:
+            parser.error("Authentication cannot consume record input")
         result = auth_command(args.action, url, profile, scope, args.name)
         print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
         return
@@ -125,6 +131,8 @@ def main():
         parser.error("--id is required")
     if args.daily and (not reminder or args.sprint):
         parser.error("--daily is for requesting a Daily without --sprint")
+    if any(value in {".", ".."} for value in (args.id, args.member)):
+        parser.error("Invalid record ID")
     if args.resource == "sprint" and args.action in ("summary", "current"):
         endpoint_path = "summary"
     elif args.resource == "reports" and args.action == "weekly":
@@ -138,6 +146,8 @@ def main():
             parser.error("knowledge inspect requires --id")
         endpoint_path = "knowledge/inspect"
         filters = {"root": args.id}
+        if args.project:
+            filters["project"] = args.project
     elif command == ("knowledge", "quality"):
         endpoint_path = "knowledge/quality"
         filters = {"project": args.project} if args.project else {}
@@ -291,6 +301,8 @@ def main():
             if payload.get("id", args.id) != args.id:
                 parser.error("Input ID differs from --id")
             payload["id"] = args.id
+        if args.action == "update" and payload.get("id", args.id) != args.id:
+            parser.error("Input ID differs from --id")
         if "epic" in payload:
             parser.error("Choose the Epic explicitly with tasks create --epic")
         if args.epic:

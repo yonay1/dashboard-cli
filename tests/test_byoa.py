@@ -116,3 +116,14 @@ class AgentPolicy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.invoke("tasks add --file " + str(path))
         self.assertFalse(self.calls)
+
+    def test_offline_error_redaction(self):
+        from urllib.error import HTTPError
+        with patch.object(sys, "path", [str(ROOT / "cli"), *sys.path]), \
+                patch.object(sys, "argv", ["dashboard", "auth", "status"]), \
+                patch("dashboard_auth.auth_command", side_effect=HTTPError(
+                    "https://example.org", 403, "hidden", {}, io.BytesIO(b"private text"))), \
+                redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit):
+            runpy.run_path(str(ROOT / "cli/dashboard"), run_name="__main__")
+        self.assertIn("403", errors.getvalue())
+        self.assertNotIn("private text", errors.getvalue())

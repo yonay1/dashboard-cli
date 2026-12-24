@@ -15,6 +15,7 @@ Run these commands in the agent's own environment. Choose a recognizable profile
 ```sh
 export DASHBOARD_URL=https://dashboard.example.org
 export DASHBOARD_PROFILE=planning-agent
+export DASHBOARD_SCOPE=project
 ./cli/dashboard auth start --name "Planning agent"
 # A human opens the approval URL, reviews the code and enters their password in the dashboard.
 ./cli/dashboard auth finish
@@ -24,7 +25,7 @@ export DASHBOARD_PROFILE=planning-agent
 
 A human signs in to **Settings → CLI agents**, enters the displayed code, reviews the agent name and requested scope, and approves it using their dashboard password. The connection request expires after ten minutes. Run `auth finish` after approval in the same machine, OS user account, and profile. Use **Cancel access** in Settings to revoke an approved connection immediately. The authorization expires after 30 days. After revoking it, `auth forget` clears the local profile. Keep the environment and credential profile private to the intended agent.
 
-`DASHBOARD_SCOPE` defaults to `full`, which delegates the approving person's existing account permissions. For a read-only agent, set it to `project`, `team`, `knowledge`, or `review` before starting and keep that scope for subsequent commands. Use an isolated execution identity if the agent needs to be separated from other profiles. The server checks the current account and assignment on every operation.
+Set `DASHBOARD_SCOPE` explicitly before pairing. Choose `full` for authorized writes. This delegates the approving person's existing account permissions. For a read-only agent, set it to `project`, `team`, `knowledge`, or `review` before starting and keep that scope for subsequent commands. Use an isolated execution identity if the agent needs to be separated from other profiles. The server checks the current account and assignment on every operation.
 
 ```sh
 ./cli/dashboard sprints list --limit 6
@@ -132,6 +133,22 @@ Archive UTF-8 text or Markdown as a searchable knowledge note. Use `--source` to
 ./cli/dashboard knowledge archive --title "Release checklist" --source https://example.org/checklist --apply
 ./cli/dashboard knowledge graph --id planning-meeting --depth 1 --limit 10 --json
 ```
+
+## Compact ticket checks
+
+```sh
+./cli/dashboard knowledge inspect --id T1 --json
+./cli/dashboard knowledge quality --project P1 --since 2026-01-01T00:00:00Z --json
+printf '%s\n' '{"title":"Review","project":"P1","evidence":["N1"]}' | ./cli/dashboard tasks create --id T1 --epic E1 --file -
+```
+
+Inspect returns visible edge IDs and the task version without neighboring documents. Quality with a timezone-aware timestamp reports current gaps absent at that baseline, reconstructed from retained audit history. The task count is current. Project-filtered graph and search include the project and directly assigned records only. A project filter limits results within account permissions. The read-only project scope is a category of records, not a single project grant.
+
+With an authorized full profile, repeat the same create input with `--apply` after preview. The stable ID, optional same-project Epic and evidence are saved together. Use inspect to verify. Existing account permissions still determine whether creation is allowed.
+
+## Credential storage
+
+Install `keyring` in a trusted Python environment to use macOS Keychain, Windows Credential Manager or Linux Secret Service. Windows requires a native store for pairing. On Unix without a supported backend, the CLI uses an owner-only profile (0600 inside 0700). An existing file profile moves to native storage on the next successful save with a supported backend. Keep profiles outside repositories. Revoke in Settings before forgetting local credentials. Use stdin for sensitive inputs. Input is limited to 256 KiB before server-specific limits.
 
 ## Graph checks and links
 

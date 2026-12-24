@@ -1,0 +1,33 @@
+name: Verified CLI release
+on: workflow_dispatch
+permissions: {}
+concurrency: cli-release
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests && python3 tests/check_history.py
+      - name: Package tracked distribution files
+        run: |
+          git archive --format=tar.gz --prefix=dashboard-cli/ -o dashboard-cli.tar.gz HEAD cli docs README.md AGENTS.md .agents .gitignore
+          sha256sum dashboard-cli.tar.gz > SHA256SUMS
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: dashboard-cli.tar.gz
+      - name: Publish attested archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "cli-$GITHUB_SHA" --target "$GITHUB_SHA" --title "Dashboard CLI ${GITHUB_SHA:0:12}" \
+            --notes "Verify the archive with gh attestation verify dashboard-cli.tar.gz --repo $GITHUB_REPOSITORY before extraction." \
+            dashboard-cli.tar.gz SHA256SUMS
